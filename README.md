@@ -1,9 +1,9 @@
 # Лабораторна робота 3. Обробка даних IoT-сенсорів serverless-технологіями
 
-Емулятор датчиків надсилає вимірювання через REST. Приймач кладе їх у чергу SQS, функції Lambda обробляють чергу й зберігають результати в PostgreSQL (через RDS Proxy) і DynamoDB, а окремий REST-запит повертає історію. Постійно запущених контейнерів у хмарі немає.
+Емулятор датчиків надсилає вимірювання через REST. Приймач кладе їх у чергу SQS, функції Lambda обробляють чергу й зберігають результати в PostgreSQL і DynamoDB, а окремий REST-запит повертає історію. Постійно запущених контейнерів у хмарі немає.
 
 ```
-емулятор ──POST /measurements──▶ API Gateway ──▶ λ ingest ──▶ SQS ──▶ λ processor ──▶ RDS Proxy ──▶ PostgreSQL
+емулятор ──POST /measurements──▶ API Gateway ──▶ λ ingest ──▶ SQS ──▶ λ processor ──▶ PostgreSQL (RDS)
    │                                  │                        │              └──────▶ DynamoDB (сирі дані)
    │                                  │                        └─(3 невдачі)─▶ DLQ
    └──POST /uploads, PUT ──▶ S3       └──GET /sensors/{id}/history──▶ λ history ──▶ PostgreSQL / DynamoDB / S3
@@ -30,7 +30,7 @@
 ```
 emulator/            емулятор: emulator.py, Dockerfile, .env.example, local_receiver.py (перевірка без хмари)
 functions/app/       код Lambda: ingest, processor, history, upload, migrate + спільні common, validation, rules, schema.sql
-terraform/           уся інфраструктура: мережа, PostgreSQL + RDS Proxy, SQS + DLQ, DynamoDB, S3, Lambda, IAM, API Gateway
+terraform/           уся інфраструктура: мережа, PostgreSQL, SQS + DLQ, DynamoDB, S3, Lambda, IAM, API Gateway
 tests/               тести логіки функцій (pytest)
 docs/                ARCHITECTURE, INGEST, PROCESSING, DATA, DLQ, NOSQL, BLOB
 ```
@@ -45,7 +45,7 @@ terraform init
 terraform apply
 ```
 
-Створення бази й RDS Proxy займає 10–15 хвилин. Terraform також ставить драйвер `pg8000` у шар Lambda, тому потрібен Python з `pip`. Наприкінці Terraform викликає функцію `migrate`, яка створює таблицю. Її результат видно у виході `migration_result`.
+Створення бази займає 5–10 хвилин. Terraform також ставить драйвер `pg8000` у шар Lambda, тому потрібен Python з `pip`. Наприкінці Terraform викликає функцію `migrate`, яка створює таблицю. Її результат видно у виході `migration_result`.
 
 Ключ доступу генерує Terraform, і в репозиторії його немає:
 
@@ -92,4 +92,4 @@ cd terraform
 terraform destroy
 ```
 
-Черги, функції й DynamoDB у межах безкоштовного рівня практично нічого не коштують, а база з проксі коштують ~$0.055 на годину, поки працюють. Після захисту ресурси видаляються.
+Черги, функції й DynamoDB у межах безкоштовного рівня практично нічого не коштують, а база коштує ~$0.02 на годину, поки працює (на безкоштовному плані її покривають кредити). Після захисту ресурси видаляються.

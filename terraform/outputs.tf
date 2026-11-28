@@ -15,8 +15,8 @@ output "dlq_url" {
   value = aws_sqs_queue.dlq.url
 }
 
-output "db_proxy_endpoint" {
-  value = aws_db_proxy.main.endpoint
+output "db_endpoint" {
+  value = aws_db_instance.main.address
 }
 
 output "db_instance" {

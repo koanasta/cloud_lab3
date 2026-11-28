@@ -1,17 +1,3 @@
-data "aws_iam_policy_document" "database" {
-  statement {
-    actions   = ["rds-db:connect"]
-    resources = ["arn:aws:rds-db:${var.region}:${data.aws_caller_identity.current.account_id}:dbuser:${local.db_proxy_resource_id}/${aws_db_instance.main.username}"]
-  }
-}
-
-resource "aws_iam_role_policy" "database" {
-  for_each = local.database_functions
-  name     = "database"
-  role     = aws_iam_role.function[each.key].id
-  policy   = data.aws_iam_policy_document.database.json
-}
-
 data "aws_iam_policy_document" "ingest" {
   statement {
     actions   = ["sqs:SendMessage"]

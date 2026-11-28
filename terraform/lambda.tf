@@ -9,7 +9,7 @@ resource "terraform_data" "dependencies" {
   triggers_replace = filesha256("${path.module}/../functions/requirements.txt")
 
   provisioner "local-exec" {
-    command = "python -m pip install --upgrade --no-compile --target \"${path.module}/build/layer/python\" -r \"${path.module}/../functions/requirements.txt\""
+    command = "python -m pip install --upgrade --no-compile --target ${path.module}/build/layer/python -r ${path.module}/../functions/requirements.txt"
   }
 }
 
@@ -44,9 +44,10 @@ locals {
   function_env = {
     API_KEY       = random_password.api_key.result
     QUEUE_URL     = aws_sqs_queue.measurements.url
-    DB_HOST       = aws_db_proxy.main.endpoint
-    DB_PORT       = "5432"
+    DB_HOST       = aws_db_instance.main.address
+    DB_PORT       = tostring(aws_db_instance.main.port)
     DB_USER       = aws_db_instance.main.username
+    DB_PASSWORD   = random_password.db.result
     DB_NAME       = aws_db_instance.main.db_name
     RAW_TABLE     = aws_dynamodb_table.raw.name
     IMAGES_BUCKET = aws_s3_bucket.images.bucket
@@ -145,10 +146,7 @@ resource "aws_lambda_invocation" "migrate" {
   }
 
   depends_on = [
-    aws_db_proxy_target.main,
-    aws_iam_role_policy.database,
-    aws_vpc_security_group_ingress_rule.proxy_from_lambda,
-    aws_vpc_security_group_egress_rule.proxy_to_db,
-    aws_vpc_security_group_ingress_rule.db_from_proxy,
+    aws_db_instance.main,
+    aws_vpc_security_group_ingress_rule.db_from_lambda,
   ]
 }

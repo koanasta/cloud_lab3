@@ -2,7 +2,7 @@
 
 ## База
 
-RDS PostgreSQL 17 (`terraform/database.tf`): інстанс `iot-lab3-db` класу `db.t4g.micro` (2 vCPU, 1 ГБ пам'яті), 20 ГБ диска, база `telemetry`. Перед ним стоїть RDS Proxy `iot-lab3-proxy`, і функції підключаються лише до проксі.
+RDS PostgreSQL 17 (`terraform/database.tf`): інстанс `iot-lab3-db` класу `db.t4g.micro` (2 vCPU, 1 ГБ пам'яті), 20 ГБ диска, база `telemetry`. База доступна лише всередині VPC, і функції підключаються до неї напряму.
 
 Таблицю створює функція `migrate` під час `terraform apply` (`aws_lambda_invocation.migrate`) з файлу `functions/app/schema.sql`.
 
@@ -73,25 +73,37 @@ __
 
 ## Як функція підключається до бази
 
-Функції `processor`, `history` і `migrate` працюють у приватних підмережах VPC і підключаються не до самої бази, а до **RDS Proxy**. Драйвер — `pg8000`, чистий Python, він лежить у шарі Lambda (`functions/requirements.txt`, `aws_lambda_layer_version.dependencies`).
+Функції `processor`, `history` і `migrate` працюють у приватних підмережах VPC і підключаються до бази напряму. Драйвер — `pg8000`, чистий Python, він лежить у шарі Lambda (`functions/requirements.txt`, `aws_lambda_layer_version.dependencies`).
 
 ```python
-token = client("rds").generate_db_auth_token(DBHostname=host, Port=5432, DBUsername=user)
 connection = pg8000.native.Connection(
-    user=user, host=host, port=5432, database=os.environ["DB_NAME"],
-    password=token, ssl_context=ssl.create_default_context(),
+    user=os.environ["DB_USER"],
+    password=os.environ["DB_PASSWORD"],
+    host=os.environ["DB_HOST"],
+    port=5432,
+    database=os.environ["DB_NAME"],
+    ssl_context=ssl.create_default_context(cafile="rds-ca.pem"),
 )
 connection.run("SELECT ... WHERE sensor_id = :sensor_id", sensor_id="temp-01")
 ```
 
-- **Пароля у функцій немає.** Замість пароля функція підписує своїми IAM-обліковими даними тимчасовий токен на 15 хвилин (`generate_db_auth_token`). Проксі перевіряє токен і дозвіл `rds-db:connect` у ролі функції (`terraform/iam.tf`), а до бази підключається вже сам, паролем із Secrets Manager. Пароль створив RDS (`manage_master_user_password = true`), і читати секрет може лише роль проксі.
-- **Лише TLS.** Проксі приймає тільки шифровані з'єднання (`require_tls = true`), а функція перевіряє сертифікат проксі (`ssl.create_default_context()`).
-- **Мережа.** `DB_HOST` — адреса проксі. Security groups утворюють ланцюжок: до проксі на порт 5432 пускають лише функції, а до бази — лише проксі. З інтернету до бази й проксі не підключитися взагалі.
+- **Параметри підключення задає Terraform.** `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` — змінні середовища функції (`local.function_env` у `terraform/lambda.tf`). Пароль генерує `random_password.db`, тому в коді й у репозиторії його немає. Змінні середовища Lambda зашифровані KMS.
+- **Лише TLS.** RDS PostgreSQL 17 за замовчуванням вимагає шифрування (`rds.force_ssl = 1`). Функція перевіряє сертифікат бази за кореневими сертифікатами RDS для eu-central-1 (`functions/app/rds-ca.pem`), тож підмінити базу не вийде.
+- **Мережа.** База лежить у приватних підмережах без виходу в інтернет (`publicly_accessible = false`). Security group бази пускає на порт 5432 лише security group функцій.
 - **З'єднання використовується повторно.** Його відкривають при першому запиті й зберігають у змінній модуля (`common.py`). Наступні виклики того самого середовища Lambda беруть готове з'єднання. Якщо воно обірвалося, функція один раз перепідключається.
 - **Параметри окремо від SQL** (`:sensor_id`), тому SQL-ін'єкція неможлива.
 - **Вставка пачки** — одна транзакція `BEGIN … COMMIT`: або записуються всі рядки пачки, або жоден.
 
-`DB_HOST`, `DB_USER`, `DB_NAME` задаються змінними середовища в Terraform (`local.function_env` у `terraform/lambda.tf`).
+### Чому без RDS Proxy і Data API
+
+Методичка для AWS радить RDS Proxy або Aurora Serverless v2 з Data API. Обидва варіанти я пробувала, і обидва AWS відхилив, бо акаунт на безкоштовному плані:
+
+```
+RDS Proxy:  FreeTierRestrictionError: This feature isn't available with free plan accounts.
+Aurora:     FreeTierRestrictionError: To use Aurora clusters with free plan accounts you need to set WithExpressConfiguration.
+```
+
+Aurora в режимі express Terraform поки не вміє створювати. Тому використано третє рішення з розділу нижче: функції підключаються напряму, а кількість з'єднань обмежена паралельністю і повторним використанням з'єднань. Так само методичка радить робити для Azure («обмеження пулу з'єднань у коді»).
 
 ## Чому кількість з'єднань — обмеження для serverless
 
@@ -103,7 +115,9 @@ connection.run("SELECT ... WHERE sensor_id = :sensor_id", sensor_id="temp-01")
 
 Рішення:
 
-1. **RDS Proxy** (у цій роботі): пул з'єднань як окремий керований сервіс між функціями й базою. Функцій може бути скільки завгодно, а проксі тримає до бази не більше 80 % `max_connections` (`max_connections_percent = 80`) і роздає ці з'єднання функціям між транзакціями. «Мертві» з'єднання функцій проксі закриває сам (`idle_client_timeout`), не навантажуючи базу. Ціна — функції мусять бути у VPC.
-2. **RDS Data API** (лише Aurora): з'єднань з функцій немає взагалі, кожен запит — HTTPS-виклик. Цей варіант не підійшов: на безкоштовному плані акаунта AWS дозволяє Aurora лише в режимі express, якого Terraform поки не підтримує.
-3. **Обмеження паралельності** функції (`reserved concurrency` або `maximum_concurrency` тригера) так, щоб з'єднань не могло бути більше за ліміт бази. Тут обробник обмежений двома виконаннями.
+1. **RDS Proxy:** пул з'єднань як окремий керований сервіс між функціями й базою. Функцій може бути скільки завгодно, а проксі тримає до бази обмежену кількість з'єднань і роздає їх функціям між транзакціями. «Мертві» з'єднання функцій проксі закриває сам. Найкраще рішення для великого навантаження, але на безкоштовному плані недоступне.
+2. **RDS Data API** (лише Aurora): з'єднань з функцій немає взагалі, кожен запит — HTTPS-виклик, а з'єднаннями керує сервіс. На безкоштовному плані теж недоступне.
+3. **Обмеження паралельності і повторне використання з'єднань** (у цій роботі). Одне середовище Lambda — одне з'єднання, яке живе між викликами. Обробник обмежений двома виконаннями (`maximum_concurrency = 2`), а весь акаунт — 10 одночасними виконаннями. Тому з'єднань до бази ніколи не буває більше ~10 при ліміті ~80. Якби навантаження зросло, обмеження паралельності тримало б кількість з'єднань у межах, а надлишок повідомлень чекав би в черзі.
 4. **Пакетна обробка:** одна функція обробляє 100 повідомлень за одне виконання, тож запитів до бази в сотні разів менше, ніж повідомлень.
+
+Слабке місце третього варіанта — `history`. Її викликають напряму з API, і при сплеску запитів кожне нове середовище відкриває нове з'єднання. Тут від сплеску захищає ліміт акаунта (10) і обмеження частоти API Gateway. У реальній системі для `history` варто задати `reserved_concurrent_executions` або все ж поставити RDS Proxy.

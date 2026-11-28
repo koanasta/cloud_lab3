@@ -50,6 +50,8 @@ def now():
     return datetime.now(timezone.utc)
 
 
+RDS_CA = os.path.join(os.path.dirname(__file__), "rds-ca.pem")
+
 _connection = None
 
 
@@ -58,15 +60,13 @@ def _connect():
 
     host = os.environ["DB_HOST"]
     port = int(os.environ.get("DB_PORT", "5432"))
-    user = os.environ["DB_USER"]
-    token = client("rds").generate_db_auth_token(DBHostname=host, Port=port, DBUsername=user)
     return pg8000.native.Connection(
-        user=user,
+        user=os.environ["DB_USER"],
+        password=os.environ["DB_PASSWORD"],
         host=host,
         port=port,
         database=os.environ["DB_NAME"],
-        password=token,
-        ssl_context=ssl.create_default_context(),
+        ssl_context=ssl.create_default_context(cafile=RDS_CA),
         timeout=15,
     )
 
