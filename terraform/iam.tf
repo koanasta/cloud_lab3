@@ -1,17 +1,12 @@
 data "aws_iam_policy_document" "database" {
   statement {
-    actions   = ["rds-data:ExecuteStatement", "rds-data:BatchExecuteStatement"]
-    resources = [aws_rds_cluster.main.arn]
-  }
-
-  statement {
-    actions   = ["secretsmanager:GetSecretValue"]
-    resources = [local.db_secret_arn]
+    actions   = ["rds-db:connect"]
+    resources = ["arn:aws:rds-db:${var.region}:${data.aws_caller_identity.current.account_id}:dbuser:${local.db_proxy_resource_id}/${aws_db_instance.main.username}"]
   }
 }
 
 resource "aws_iam_role_policy" "database" {
-  for_each = toset(["processor", "history", "migrate"])
+  for_each = local.database_functions
   name     = "database"
   role     = aws_iam_role.function[each.key].id
   policy   = data.aws_iam_policy_document.database.json

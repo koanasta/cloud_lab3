@@ -33,7 +33,7 @@ def _plain(value):
     return value
 
 
-def from_aurora(sensor_id, time_from, time_to, limit):
+def from_postgres(sensor_id, time_from, time_to, limit):
     rows = sql(SELECT, {
         "sensor_id": sensor_id,
         "time_from": time_from,
@@ -109,13 +109,13 @@ def handler(event, context):
         errors.append("limit: integer from 1 to 1000")
         limit = 100
 
-    source = query.get("source", "aurora")
-    if source not in ("aurora", "dynamodb"):
-        errors.append("source: aurora or dynamodb")
+    source = query.get("source", "postgres")
+    if source not in ("postgres", "dynamodb"):
+        errors.append("source: postgres or dynamodb")
 
     if errors:
         return response(400, {"error": "invalid request", "details": errors})
 
-    reader = from_dynamodb if source == "dynamodb" else from_aurora
+    reader = from_dynamodb if source == "dynamodb" else from_postgres
     items = reader(sensor_id, iso(time_from), iso(time_to), limit)
     return response(200, add_image_urls(items))

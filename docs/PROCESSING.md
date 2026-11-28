@@ -10,7 +10,7 @@ sequenceDiagram
     participant Q as SQS measurements
     participant P as processor
     participant D as DynamoDB
-    participant A as Aurora (Data API)
+    participant A as PostgreSQL (через RDS Proxy)
     participant L as SQS DLQ
 
     E->>G: POST /measurements

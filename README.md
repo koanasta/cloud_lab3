@@ -1,12 +1,12 @@
 # Лабораторна робота 3. Обробка даних IoT-сенсорів serverless-технологіями
 
-Емулятор датчиків надсилає вимірювання через REST. Приймач кладе їх у чергу SQS, функції Lambda обробляють чергу й зберігають результати в Aurora PostgreSQL Serverless v2 і DynamoDB, а окремий REST-запит повертає історію. Постійно запущених контейнерів у хмарі немає.
+Емулятор датчиків надсилає вимірювання через REST. Приймач кладе їх у чергу SQS, функції Lambda обробляють чергу й зберігають результати в PostgreSQL (через RDS Proxy) і DynamoDB, а окремий REST-запит повертає історію. Постійно запущених контейнерів у хмарі немає.
 
 ```
-емулятор ──POST /measurements──▶ API Gateway ──▶ λ ingest ──▶ SQS ──▶ λ processor ──▶ Aurora (Data API)
+емулятор ──POST /measurements──▶ API Gateway ──▶ λ ingest ──▶ SQS ──▶ λ processor ──▶ RDS Proxy ──▶ PostgreSQL
    │                                  │                        │              └──────▶ DynamoDB (сирі дані)
    │                                  │                        └─(3 невдачі)─▶ DLQ
-   └──POST /uploads, PUT ──▶ S3       └──GET /sensors/{id}/history──▶ λ history ──▶ Aurora / DynamoDB / S3
+   └──POST /uploads, PUT ──▶ S3       └──GET /sensors/{id}/history──▶ λ history ──▶ PostgreSQL / DynamoDB / S3
 ```
 
 Докладна схема і призначення кожного компонента — у [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -20,7 +20,7 @@
 | 1 | Емулятор трьох датчиків | `emulator/`, [emulator/README.md](emulator/README.md) |
 | 2 | Приймання в чергу | `functions/app/ingest.py`, `terraform/api.tf`, `terraform/queue.tf`, [docs/INGEST.md](docs/INGEST.md) |
 | 3 | Обробка функціями | `functions/app/processor.py`, `functions/app/rules.py`, [docs/PROCESSING.md](docs/PROCESSING.md) |
-| 4 | Збереження і читання історії | `functions/app/schema.sql`, `functions/app/history.py`, `terraform/aurora.tf`, [docs/DATA.md](docs/DATA.md) |
+| 4 | Збереження і читання історії | `functions/app/schema.sql`, `functions/app/history.py`, `terraform/database.tf`, [docs/DATA.md](docs/DATA.md) |
 | 5 | Черга недоставлених повідомлень (бонус) | `terraform/queue.tf`, [docs/DLQ.md](docs/DLQ.md) |
 | 6 | Нереляційна база для сирих даних (бонус) | `terraform/storage.tf`, `?source=dynamodb`, [docs/NOSQL.md](docs/NOSQL.md) |
 | 7 | Знімки камери в S3 через presigned URL (бонус) | `functions/app/upload.py`, `terraform/storage.tf`, [docs/BLOB.md](docs/BLOB.md) |
@@ -30,14 +30,14 @@
 ```
 emulator/            емулятор: emulator.py, Dockerfile, .env.example, local_receiver.py (перевірка без хмари)
 functions/app/       код Lambda: ingest, processor, history, upload, migrate + спільні common, validation, rules, schema.sql
-terraform/           уся інфраструктура: мережа, Aurora, SQS + DLQ, DynamoDB, S3, Lambda, IAM, API Gateway
+terraform/           уся інфраструктура: мережа, PostgreSQL + RDS Proxy, SQS + DLQ, DynamoDB, S3, Lambda, IAM, API Gateway
 tests/               тести логіки функцій (pytest)
 docs/                ARCHITECTURE, INGEST, PROCESSING, DATA, DLQ, NOSQL, BLOB
 ```
 
 ## Розгортання
 
-Потрібні Terraform ≥ 1.6, AWS CLI з налаштованим профілем, Python 3.12+ або Docker.
+Потрібні Terraform ≥ 1.6, AWS CLI з налаштованим профілем і Python 3.12+ з `pip`. Емулятор можна запускати й у Docker.
 
 ```bash
 cd terraform
@@ -45,7 +45,7 @@ terraform init
 terraform apply
 ```
 
-Створення Aurora займає 10–15 хвилин. Наприкінці Terraform викликає функцію `migrate`, яка створює таблицю. Її результат видно у виході `migration_result`.
+Створення бази й RDS Proxy займає 10–15 хвилин. Terraform також ставить драйвер `pg8000` у шар Lambda, тому потрібен Python з `pip`. Наприкінці Terraform викликає функцію `migrate`, яка створює таблицю. Її результат видно у виході `migration_result`.
 
 Ключ доступу генерує Terraform, і в репозиторії його немає:
 
@@ -92,4 +92,4 @@ cd terraform
 terraform destroy
 ```
 
-Черги, функції й DynamoDB у межах безкоштовного рівня практично нічого не коштують, а Aurora коштує, поки працює. Після захисту ресурси видаляються.
+Черги, функції й DynamoDB у межах безкоштовного рівня практично нічого не коштують, а база з проксі коштують ~$0.055 на годину, поки працюють. Після захисту ресурси видаляються.

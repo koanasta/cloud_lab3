@@ -10,17 +10,12 @@ variable "project" {
 
 variable "db_engine_version" {
   type    = string
-  default = "16.11"
+  default = "17.12"
 }
 
-variable "db_max_capacity" {
-  type    = number
-  default = 2
-}
-
-variable "db_auto_pause_seconds" {
-  type    = number
-  default = 300
+variable "db_instance_class" {
+  type    = string
+  default = "db.t4g.micro"
 }
 
 variable "processor_batch_size" {

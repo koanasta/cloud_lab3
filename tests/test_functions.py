@@ -190,3 +190,61 @@ def test_history_returns_reverse_order(monkeypatch):
         "row_limit": 10,
     }
     assert "ORDER BY measured_at DESC" in history.SELECT
+
+
+class FakeConnection:
+    def __init__(self, fail_on=None, broken=False):
+        self.calls = []
+        self.columns = None
+        self.row_count = 0
+        self.fail_on = fail_on
+        self.broken = broken
+        self.closed = False
+
+    def run(self, statement, **params):
+        import pg8000.exceptions
+
+        if self.broken:
+            raise pg8000.exceptions.InterfaceError("network error")
+        self.calls.append((statement, params))
+        if self.fail_on and self.fail_on in statement:
+            raise RuntimeError("duplicate value")
+        if statement.startswith("SELECT"):
+            self.columns = [{"name": "sensor_id"}, {"name": "value"}]
+            return [["temp-01", 21.5]]
+        self.columns = None
+        self.row_count = 1
+        return None
+
+    def close(self):
+        self.closed = True
+
+
+def use_connections(monkeypatch, *connections):
+    import common
+
+    queue = list(connections)
+    monkeypatch.setattr(common, "_connection", None)
+    monkeypatch.setattr(common, "_connect", lambda: queue.pop(0))
+    return common
+
+
+def test_sql_returns_rows_as_dicts(monkeypatch):
+    common = use_connections(monkeypatch, FakeConnection())
+    rows = common.sql("SELECT sensor_id, value FROM measurements WHERE sensor_id = :sensor_id", {"sensor_id": "temp-01"})
+    assert rows == [{"sensor_id": "temp-01", "value": 21.5}]
+
+
+def test_sql_reconnects_after_network_error(monkeypatch):
+    broken, fresh = FakeConnection(broken=True), FakeConnection()
+    common = use_connections(monkeypatch, broken, fresh)
+    assert common.sql("SELECT 1") == [{"sensor_id": "temp-01", "value": 21.5}]
+    assert broken.closed and common._connection is fresh
+
+
+def test_sql_batch_is_one_transaction(monkeypatch):
+    connection = FakeConnection(fail_on="INSERT")
+    common = use_connections(monkeypatch, connection)
+    with pytest.raises(RuntimeError):
+        common.sql_batch("INSERT INTO measurements VALUES (:a)", [{"a": 1}, {"a": 2}])
+    assert [call[0] for call in connection.calls] == ["BEGIN", "INSERT INTO measurements VALUES (:a)", "ROLLBACK"]

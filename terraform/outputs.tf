@@ -15,12 +15,12 @@ output "dlq_url" {
   value = aws_sqs_queue.dlq.url
 }
 
-output "db_cluster_arn" {
-  value = aws_rds_cluster.main.arn
+output "db_proxy_endpoint" {
+  value = aws_db_proxy.main.endpoint
 }
 
-output "db_secret_arn" {
-  value = local.db_secret_arn
+output "db_instance" {
+  value = aws_db_instance.main.identifier
 }
 
 output "raw_table" {

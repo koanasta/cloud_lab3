@@ -1,11 +1,10 @@
 import hmac
 import json
 import os
-import time
+import ssl
 from datetime import datetime, timezone
 
 import boto3
-from botocore.exceptions import ClientError
 
 SENSOR_TYPES = ("temperature", "humidity", "light", "camera")
 
@@ -51,52 +50,79 @@ def now():
     return datetime.now(timezone.utc)
 
 
-def _param(name, value):
-    if value is None:
-        return {"name": name, "value": {"isNull": True}}
-    if isinstance(value, bool):
-        return {"name": name, "value": {"booleanValue": value}}
-    if isinstance(value, int):
-        return {"name": name, "value": {"longValue": value}}
-    if isinstance(value, float):
-        return {"name": name, "value": {"doubleValue": value}}
-    return {"name": name, "value": {"stringValue": str(value)}}
+_connection = None
 
 
-def _database():
-    return {
-        "resourceArn": os.environ["DB_CLUSTER_ARN"],
-        "secretArn": os.environ["DB_SECRET_ARN"],
-        "database": os.environ["DB_NAME"],
-    }
+def _connect():
+    import pg8000.native
+
+    host = os.environ["DB_HOST"]
+    port = int(os.environ.get("DB_PORT", "5432"))
+    user = os.environ["DB_USER"]
+    token = client("rds").generate_db_auth_token(DBHostname=host, Port=port, DBUsername=user)
+    return pg8000.native.Connection(
+        user=user,
+        host=host,
+        port=port,
+        database=os.environ["DB_NAME"],
+        password=token,
+        ssl_context=ssl.create_default_context(),
+        timeout=15,
+    )
 
 
-def _with_resume_retry(call):
-    delay = 1.0
-    for attempt in range(10):
+def _drop_connection():
+    global _connection
+    if _connection is not None:
         try:
-            return call()
-        except ClientError as error:
-            code = error.response["Error"]["Code"]
-            if code != "DatabaseResumingException" or attempt == 9:
+            _connection.close()
+        except Exception:
+            pass
+    _connection = None
+
+
+def _with_connection(work):
+    global _connection
+    import pg8000.exceptions
+
+    for attempt in range(2):
+        if _connection is None:
+            _connection = _connect()
+        try:
+            return work(_connection)
+        except (pg8000.exceptions.InterfaceError, OSError) as error:
+            _drop_connection()
+            if attempt == 1:
                 raise
-            print(json.dumps({"level": "info", "event": "database_resuming", "retry_in_s": delay}))
-            time.sleep(delay)
-            delay = min(delay * 2, 8.0)
+            print(json.dumps({"level": "info", "event": "reconnect", "error": str(error)}))
+
+
+def _rows(connection, result):
+    if connection.columns is None:
+        return connection.row_count
+    names = [column["name"] for column in connection.columns]
+    return [dict(zip(names, row)) for row in result or []]
 
 
 def sql(statement, params=None):
-    args = dict(_database(), sql=statement, formatRecordsAs="JSON")
-    args["parameters"] = [_param(key, value) for key, value in (params or {}).items()]
-    result = _with_resume_retry(lambda: client("rds-data").execute_statement(**args))
-    if "formattedRecords" in result:
-        return json.loads(result["formattedRecords"])
-    return result.get("numberOfRecordsUpdated", 0)
+    return _with_connection(lambda connection: _rows(connection, connection.run(statement, **(params or {}))))
 
 
 def sql_batch(statement, rows):
     if not rows:
         return
-    args = dict(_database(), sql=statement)
-    args["parameterSets"] = [[_param(key, value) for key, value in row.items()] for row in rows]
-    _with_resume_retry(lambda: client("rds-data").batch_execute_statement(**args))
+
+    def work(connection):
+        connection.run("BEGIN")
+        try:
+            for row in rows:
+                connection.run(statement, **row)
+            connection.run("COMMIT")
+        except Exception:
+            try:
+                connection.run("ROLLBACK")
+            except Exception:
+                _drop_connection()
+            raise
+
+    _with_connection(work)

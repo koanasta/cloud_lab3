@@ -2,8 +2,6 @@ import json
 import os
 import time
 
-from botocore.exceptions import ClientError
-
 from common import sql
 
 SCHEMA = os.path.join(os.path.dirname(__file__), "schema.sql")
@@ -17,12 +15,12 @@ def statements():
 def handler(event, context):
     applied = 0
     for statement in statements():
-        for attempt in range(12):
+        for attempt in range(40):
             try:
                 sql(statement)
                 break
-            except ClientError as error:
-                if attempt == 11:
+            except Exception as error:
+                if attempt == 39:
                     raise
                 print(json.dumps({"event": "migration_retry", "error": str(error)}))
                 time.sleep(5)
