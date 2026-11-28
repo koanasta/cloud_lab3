@@ -15,9 +15,27 @@
 ## Запит історії в обох варіантах
 
 ```bash
-curl -s "$API_URL/sensors/temp-01/history?from=2026-11-27T18:00:00Z&to=2026-11-27T18:10:00Z&limit=3" -H "x-api-key: $API_KEY"
-curl -s "$API_URL/sensors/temp-01/history?from=2026-11-27T18:00:00Z&to=2026-11-27T18:10:00Z&limit=3&source=dynamodb" -H "x-api-key: $API_KEY"
+curl -s "$API_URL/sensors/temp-01/history?from=2026-11-28T13:08:00Z&to=2026-11-28T13:10:00Z&limit=3" -H "x-api-key: $API_KEY"
+curl -s "$API_URL/sensors/temp-01/history?from=2026-11-28T13:08:00Z&to=2026-11-28T13:10:00Z&limit=3&source=dynamodb" -H "x-api-key: $API_KEY"
 ```
+
+Перша команда повертає оброблені дані з PostgreSQL (див. приклад у [DATA.md](DATA.md)), друга — ті самі три вимірювання з DynamoDB у тому вигляді, як їх надіслав датчик:
+
+```json
+[
+  {"sensor_id": "temp-01", "sensor_type": "temperature", "value": 66.52, "unit": "F",
+   "location": {"lat": 49.8397, "lon": 24.0297}, "measured_at": "2026-11-28T13:09:59.977Z",
+   "message_id": "b201b49d-bbb2-4a4a-a226-5b48424dbac4", "received_at": "2026-11-28T13:10:02.418Z"},
+  {"sensor_id": "temp-01", "sensor_type": "temperature", "value": 66.54, "unit": "F",
+   "location": {"lat": 49.8397, "lon": 24.0297}, "measured_at": "2026-11-28T13:09:59.925Z",
+   "message_id": "ed03a58d-eb8a-4daa-ae36-c5d99544422a", "received_at": "2026-11-28T13:10:02.349Z"},
+  {"sensor_id": "temp-01", "sensor_type": "temperature", "value": 66.56, "unit": "F",
+   "location": {"lat": 49.8397, "lon": 24.0297}, "measured_at": "2026-11-28T13:09:59.885Z",
+   "message_id": "b03fb455-3a45-43ad-b515-3466cbebdee9", "received_at": "2026-11-28T13:10:02.349Z"}
+]
+```
+
+Моменти часу збігаються до мілісекунди: це ті самі повідомлення. У DynamoDB — °F і службові поля `message_id`, `received_at`; у PostgreSQL — °C, `raw`, `delta` і прапорці аномалій.
 
 **PostgreSQL (SQL):**
 

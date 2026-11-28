@@ -4,7 +4,7 @@
 
 `POST {api_url}/measurements`, де `api_url` — вихід `terraform output -raw api_url`.
 
-Публічна адреса під час демонстрації: `__`
+Публічна адреса під час демонстрації: `https://r1ngcwzw63.execute-api.eu-central-1.amazonaws.com/measurements`
 
 ## Схема повідомлення
 
@@ -50,8 +50,8 @@ curl -i -X POST "$API_URL/measurements" \
 ```
 
 ```
-HTTP/2 202
-{"message_id": "__"}
+HTTP/1.1 202 Accepted
+{"message_id": "652a2675-aa92-4761-8f3e-cc84420c7233"}
 ```
 
 Невалідне повідомлення:
@@ -63,7 +63,7 @@ curl -i -X POST "$API_URL/measurements" \
 ```
 
 ```
-HTTP/2 400
+HTTP/1.1 400 Bad Request
 {"error": "validation failed", "details": ["unit: required", "location: required",
  "sensor_type: one of temperature, humidity, light, camera", "value: number",
  "measured_at: must be in UTC and end with Z"]}

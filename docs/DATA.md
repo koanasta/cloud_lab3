@@ -61,12 +61,52 @@ CREATE INDEX measurements_anomaly_idx ON measurements (sensor_type, measured_at 
 Також потрібен заголовок `x-api-key`.
 
 ```bash
-curl -s "$API_URL/sensors/temp-01/history?from=2026-11-27T18:00:00Z&to=2026-11-27T18:10:00Z&limit=3" \
+curl -s "$API_URL/sensors/temp-01/history?from=2026-11-28T13:08:00Z&to=2026-11-28T13:10:00Z&limit=3" \
   -H "x-api-key: $API_KEY"
 ```
 
 ```json
-__
+[
+  {
+    "sensor_id": "temp-01",
+    "sensor_type": "temperature",
+    "value": 19.178,
+    "unit": "C",
+    "raw": {"value": 66.52, "unit": "F"},
+    "location": {"lat": 49.8397, "lon": 24.0297},
+    "measured_at": "2026-11-28T13:09:59.977Z",
+    "delta": -0.055,
+    "is_anomaly": false,
+    "anomaly_reason": null,
+    "object_key": null
+  },
+  {
+    "sensor_id": "temp-01",
+    "sensor_type": "temperature",
+    "value": 19.189,
+    "unit": "C",
+    "raw": {"value": 66.54, "unit": "F"},
+    "location": {"lat": 49.8397, "lon": 24.0297},
+    "measured_at": "2026-11-28T13:09:59.925Z",
+    "delta": -0.011,
+    "is_anomaly": false,
+    "anomaly_reason": null,
+    "object_key": null
+  },
+  {
+    "sensor_id": "temp-01",
+    "sensor_type": "temperature",
+    "value": 19.2,
+    "unit": "C",
+    "raw": {"value": 66.56, "unit": "F"},
+    "location": {"lat": 49.8397, "lon": 24.0297},
+    "measured_at": "2026-11-28T13:09:59.885Z",
+    "delta": -0.017,
+    "is_anomaly": false,
+    "anomaly_reason": null,
+    "object_key": null
+  }
+]
 ```
 
 Відповідь — масив від найновішого вимірювання до найстарішого. `value` і `unit` — після обробки (°C), `raw` — як надіслав датчик (°F).

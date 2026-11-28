@@ -34,14 +34,16 @@ curl -s -X POST "$API_URL/measurements" -H "content-type: application/json" -H "
        \"location\":{\"lat\":49.84,\"lon\":24.03},\"measured_at\":\"$NOW\"}"
 ```
 
-Під час демонстрації емулятор працює паралельно. У журналі обробника видно три спроби з інтервалом ~60 с, а між ними — звичайні пачки:
+Під час демонстрації емулятор працював паралельно. Повідомлення надіслано о 13:08:20 UTC, приймач відповів `202 {"message_id": "9567cfae-b159-40e1-aead-a2739bef95ba"}`. У журналі обробника видно три спроби з інтервалом ~60 с, а між ними — звичайні пачки:
 
 ```bash
 aws logs tail /aws/lambda/iot-lab3-processor --follow --format short --filter-pattern '"failed"'
 ```
 
 ```
-__
+2026-11-28T13:08:24 {"level": "error", "event": "failed", "message_id": "9567cfae-b159-40e1-aead-a2739bef95ba", "receive_count": 1, "error": "humidity value 150.0 % is physically impossible"}
+2026-11-28T13:09:24 {"level": "error", "event": "failed", "message_id": "9567cfae-b159-40e1-aead-a2739bef95ba", "receive_count": 2, "error": "humidity value 150.0 % is physically impossible"}
+2026-11-28T13:10:25 {"level": "error", "event": "failed", "message_id": "9567cfae-b159-40e1-aead-a2739bef95ba", "receive_count": 3, "error": "humidity value 150.0 % is physically impossible"}
 ```
 
 Через ~3 хвилини повідомлення в DLQ:
@@ -51,11 +53,18 @@ aws sqs receive-message --queue-url "$DLQ_URL" --attribute-names All \
   --query 'Messages[].{body:Body,receives:Attributes.ApproximateReceiveCount}'
 ```
 
-```
-__
+```json
+[
+  {
+    "body": "{\"sensor_id\": \"hum-bad\", \"sensor_type\": \"humidity\", \"value\": 150, \"unit\": \"%\", \"location\": {\"lat\": 49.84, \"lon\": 24.03}, \"measured_at\": \"2026-11-28T13:08:20.000Z\"}",
+    "receives": "4"
+  }
+]
 ```
 
-Обробка решти не зупинилась: у ті самі хвилини в журналі є пачки `"event": "batch"` з `stored` > 0, і історія `temp-01` продовжує наповнюватися.
+`receives` — 4, бо лічильник продовжує рахувати отримання вже з DLQ (три в основній черзі + це читання).
+
+Обробка решти не зупинилась: у ті самі хвилини в журналі є пачки `"event": "batch"` з `stored` > 0, і історія `temp-01` продовжує наповнюватися. Наприклад, пачки з поганим повідомленням мали `received: 26, stored: 25, failed: 1` (13:08:24), `25 / 24 / 1` (13:09:24) і `20 / 19 / 1` (13:10:25).
 
 ## Хто і як розбирає DLQ
 

@@ -41,12 +41,37 @@ sequenceDiagram
 5. Запит історії для `cam-01` повертає для кожного знімка `image_url` — підписаний URL для `GET`, дійсний 10 хвилин.
 
 ```bash
-curl -s "$API_URL/sensors/cam-01/history?limit=2" -H "x-api-key: $API_KEY"
+curl -s "$API_URL/sensors/cam-01/history?limit=2&from=2026-11-28T13:00:00Z" -H "x-api-key: $API_KEY"
 ```
 
 ```json
-__
+[
+  {
+    "sensor_id": "cam-01",
+    "sensor_type": "camera",
+    "value": 25342.0,
+    "unit": "bytes",
+    "raw": {"value": 25342.0, "unit": "bytes"},
+    "location": {"lat": 49.8383, "lon": 24.0232},
+    "measured_at": "2026-11-28T13:11:55.862Z",
+    "delta": null,
+    "is_anomaly": false,
+    "anomaly_reason": null,
+    "object_key": "cameras/cam-01/2026/11/28/62e1ea95-a9d7-475d-9dae-63abbdcf9663.jpg",
+    "image_url": "https://iot-lab3-images-082487811070.s3.amazonaws.com/cameras/cam-01/2026/11/28/62e1ea95-a9d7-475d-9dae-63abbdcf9663.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=...&X-Amz-Date=20261128T131409Z&X-Amz-Expires=600&X-Amz-SignedHeaders=host&X-Amz-Security-Token=...&X-Amz-Signature=a5b2e540..."
+  },
+  ...
+]
 ```
+
+Перевірка доступу (28.11.2026):
+
+```
+curl image_url                       → 200, 25342 bytes, image/jpeg
+curl той самий URL без параметрів    → 403
+```
+
+За 5 хвилин демонстрації камера завантажила 15 знімків по 25–26 КБ, усі 15 записів є в історії `cam-01`.
 
 Бакет має `block_public_access` на всі чотири параметри й шифрування SSE-S3. Без підпису до об'єкта не дістатися: звичайне посилання на об'єкт повертає `403 AccessDenied`. Знімки видаляються через 7 днів (lifecycle), а `terraform destroy` видаляє бакет разом з вмістом (`force_destroy`).
 

@@ -11,7 +11,7 @@
 
 Докладна схема і призначення кожного компонента — у [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-**Публічна адреса приймача:** `__/measurements`
+**Публічна адреса приймача:** `https://r1ngcwzw63.execute-api.eu-central-1.amazonaws.com/measurements` (діяла під час демонстрації 28.11.2026, після `terraform destroy` її немає)
 
 ## Виконані завдання
 
