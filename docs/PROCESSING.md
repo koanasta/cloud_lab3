@@ -21,7 +21,7 @@ sequenceDiagram
     P->>D: BatchWriteItem — сирі повідомлення
     P->>A: SELECT попередні значення датчиків
     P->>P: перерахунок, діапазони, відхилення, аномалії
-    P->>A: BatchExecuteStatement INSERT ... ON CONFLICT DO NOTHING
+    P->>A: BEGIN; INSERT ... ON CONFLICT DO NOTHING ×N; COMMIT
     P-->>Q: batchItemFailures (невдалі)
     Q->>L: після 3 невдалих спроб
 ```
