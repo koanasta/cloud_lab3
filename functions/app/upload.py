@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import uuid
@@ -13,8 +14,12 @@ def handler(event, context):
     if not authorized(event):
         return response(401, {"error": "missing or invalid x-api-key"})
 
+    body = event.get("body") or "{}"
+    if event.get("isBase64Encoded"):
+        body = base64.b64decode(body).decode("utf-8")
+
     try:
-        payload = json.loads(event.get("body") or "{}")
+        payload = json.loads(body)
     except json.JSONDecodeError:
         return response(400, {"error": "body is not valid JSON"})
 

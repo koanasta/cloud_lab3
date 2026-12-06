@@ -1,3 +1,4 @@
+import base64
 import json
 
 import pytest
@@ -5,6 +6,7 @@ import pytest
 import history
 import ingest
 import processor
+import upload
 from rules import RejectedMessage, process
 from validation import ValidationError, validate
 
@@ -70,6 +72,19 @@ def test_ingest_puts_message_to_queue(monkeypatch):
     assert json.loads(result["body"]) == {"message_id": "abc-123"}
     assert json.loads(sent["MessageBody"]) == message()
     assert sent["MessageAttributes"]["sensor_type"]["StringValue"] == "temperature"
+
+
+def test_upload_accepts_base64_body(monkeypatch):
+    class FakeS3:
+        def generate_presigned_url(self, operation, Params, ExpiresIn):
+            return f"https://s3/{Params['Key']}"
+
+    monkeypatch.setenv("IMAGES_BUCKET", "images")
+    monkeypatch.setattr(upload, "client", lambda name: FakeS3())
+    body = base64.b64encode(json.dumps({"sensor_id": "cam-01"}).encode()).decode()
+    result = upload.handler({"headers": {"x-api-key": "test-key"}, "body": body, "isBase64Encoded": True}, None)
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"])["object_key"].startswith("cameras/cam-01/")
 
 
 def test_fahrenheit_is_converted_and_jump_flagged():
