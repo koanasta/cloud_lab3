@@ -9,7 +9,7 @@ RDS PostgreSQL 17 (`terraform/database.tf`): інстанс `iot-lab3-db` кла
 ## Схема
 
 ```sql
-CREATE TABLE measurements (
+CREATE TABLE IF NOT EXISTS measurements (
     id             bigserial PRIMARY KEY,
     message_id     text             NOT NULL,
     sensor_id      text             NOT NULL,
@@ -29,7 +29,9 @@ CREATE TABLE measurements (
     CONSTRAINT measurements_sensor_time_key UNIQUE (sensor_id, measured_at)
 );
 
-CREATE INDEX measurements_anomaly_idx ON measurements (sensor_type, measured_at DESC) WHERE is_anomaly;
+CREATE INDEX IF NOT EXISTS measurements_anomaly_idx
+    ON measurements (sensor_type, measured_at DESC)
+    WHERE is_anomaly;
 ```
 
 ### Одна таблиця з полем типу, а не таблиця на кожен тип
@@ -45,7 +47,7 @@ CREATE INDEX measurements_anomaly_idx ON measurements (sensor_type, measured_at 
 ### Індекси
 
 - **`UNIQUE (sensor_id, measured_at)`** — головний індекс. Postgres створює під обмеження B-tree, і запит історії `WHERE sensor_id = ? AND measured_at BETWEEN ? AND ? ORDER BY measured_at DESC LIMIT ?` читає його у зворотному напрямку: знаходить потрібний датчик, бере діапазон часу і зупиняється після `limit` рядків, без сортування. Той самий індекс забезпечує ідемпотентність (`ON CONFLICT`).
-- **`measurements_anomaly_idx`** — частковий індекс лише за аномаліями для запитів на кшталт «останні аномалії температури». Він маленький, бо аномалій ~1 %.
+- **`measurements_anomaly_idx`** — частковий індекс лише за аномаліями для запитів на кшталт «останні аномалії температури». Він маленький, бо аномалій ~2 % (у прогоні 28.11 — 272 на ~13 200 повідомлень).
 
 ## Запит історії
 
@@ -116,16 +118,18 @@ curl -s "$API_URL/sensors/temp-01/history?from=2026-11-28T13:08:00Z&to=2026-11-2
 Функції `processor`, `history` і `migrate` працюють у приватних підмережах VPC і підключаються до бази напряму. Драйвер — `pg8000`, чистий Python, він лежить у шарі Lambda (`functions/requirements.txt`, `aws_lambda_layer_version.dependencies`).
 
 ```python
-connection = pg8000.native.Connection(
+return pg8000.native.Connection(
     user=os.environ["DB_USER"],
     password=os.environ["DB_PASSWORD"],
-    host=os.environ["DB_HOST"],
-    port=5432,
+    host=host,
+    port=port,
     database=os.environ["DB_NAME"],
-    ssl_context=ssl.create_default_context(cafile="rds-ca.pem"),
+    ssl_context=ssl.create_default_context(cafile=RDS_CA),
+    timeout=15,
 )
-connection.run("SELECT ... WHERE sensor_id = :sensor_id", sensor_id="temp-01")
 ```
+
+Це функція `_connect` з `functions/app/common.py`: `host` і `port` беруться зі змінних `DB_HOST` і `DB_PORT`, `RDS_CA` — шлях до `rds-ca.pem` поруч із кодом. Запити виконуються з іменованими параметрами, наприклад `connection.run(SELECT, sensor_id="temp-01", ...)`.
 
 - **Параметри підключення задає Terraform.** `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` — змінні середовища функції (`local.function_env` у `terraform/lambda.tf`). Пароль генерує `random_password.db`, тому в коді й у репозиторії його немає. Змінні середовища Lambda зашифровані KMS.
 - **Лише TLS.** RDS PostgreSQL 17 за замовчуванням вимагає шифрування (`rds.force_ssl = 1`). Функція перевіряє сертифікат бази за кореневими сертифікатами RDS для eu-central-1 (`functions/app/rds-ca.pem`), тож підмінити базу не вийде.
@@ -139,8 +143,8 @@ connection.run("SELECT ... WHERE sensor_id = :sensor_id", sensor_id="temp-01")
 Методичка для AWS радить RDS Proxy або Aurora Serverless v2 з Data API. Обидва варіанти я пробувала, і обидва AWS відхилив, бо акаунт на безкоштовному плані:
 
 ```
-RDS Proxy:  FreeTierRestrictionError: This feature isn't available with free plan accounts.
-Aurora:     FreeTierRestrictionError: To use Aurora clusters with free plan accounts you need to set WithExpressConfiguration.
+RDS Proxy:  FreeTierRestrictionError: This feature isn’t available with free plan accounts. To remove all limitations, upgrade your account plan.
+Aurora:     FreeTierRestrictionError: To use Aurora clusters with free plan accounts you need to set WithExpressConfiguration.  To remove all limitations, upgrade your account plan.
 ```
 
 Aurora в режимі express Terraform поки не вміє створювати. Тому використано третє рішення з розділу нижче: функції підключаються напряму, а кількість з'єднань обмежена паралельністю і повторним використанням з'єднань. Так само методичка радить робити для Azure («обмеження пулу з'єднань у коді»).
@@ -151,7 +155,7 @@ Aurora в режимі express Terraform поки не вміє створюва
 
 - 100 одночасних виконань тримають 100 з'єднань, а при сплеску 1 000 — тисячу. Postgres на кожне з'єднання запускає окремий процес (~5–10 МБ пам'яті), а `max_connections` на `db.t4g.micro` (1 ГБ пам'яті) — лише ~80. Під навантаженням нові з'єднання відхиляються (`too many connections`), а пам'ять бази йде на з'єднання замість кешу.
 - Середовище Lambda може «заснути», не закривши з'єднання, і база ще якийсь час тримає «мертві» з'єднання.
-- Встановлення з'єднання (TCP + TLS + автентифікація) займає десятки мілісекунд. Для функції, яка працює 30 мс, це подвоює час.
+- Встановлення з'єднання (TCP + TLS + автентифікація) займає десятки мілісекунд. Для коротких викликів, які самі тривають кілька десятків мілісекунд, це суттєво збільшує час.
 
 Рішення:
 

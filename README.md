@@ -79,7 +79,7 @@ terraform output -raw api_key
 | `API_KEY` | ключ доступу, надсилається в заголовку `x-api-key` (`terraform output -raw api_key`) |
 | `TEMPERATURE_INTERVAL_MS`, `HUMIDITY_INTERVAL_MS`, `LIGHT_INTERVAL_MS` | інтервал між надсиланнями, **20–100 мс**; інше значення зупиняє запуск з помилкою |
 | `DURATION_SECONDS` | скільки секунд працювати (для демо 300–600) |
-| `TEMPERATURE_UNIT` | `F`, `C` або `K` |
+| `TEMPERATURE_UNIT` | `F` або `C` |
 | `ANOMALY_RATE` | частка повідомлень зі стрибком значення |
 | `CAMERA_ENABLED` | `true`, щоб увімкнути камеру |
 | `MAX_IN_FLIGHT` | максимум одночасних HTTP-запитів |
@@ -109,6 +109,16 @@ API_URL=http://localhost:8080 API_KEY=local-key DURATION_SECONDS=15 python emula
 
 ## Демонстрація
 
+Під час демонстрації 28.11.2026 емулятор запускався напряму через Python (див. «Запуск без Docker»), на 300 с з увімкненою камерою:
+
+```bash
+cd emulator
+export API_URL=$(terraform -chdir=../terraform output -raw api_url) API_KEY=$(terraform -chdir=../terraform output -raw api_key)
+DURATION_SECONDS=300 CAMERA_ENABLED=true python emulator.py
+```
+
+Той самий емулятор можна запустити в Docker:
+
 ```bash
 cd emulator
 cp .env.example .env
@@ -134,7 +144,7 @@ curl -s "$API_URL/sensors/temp-01/history?limit=5&source=dynamodb" -H "x-api-key
 ## Тести
 
 ```bash
-python -m pip install pytest boto3
+python -m pip install pytest boto3 -r functions/requirements.txt
 python -m pytest tests
 ```
 
@@ -145,4 +155,4 @@ cd terraform
 terraform destroy
 ```
 
-Черги, функції й DynamoDB у межах безкоштовного рівня практично нічого не коштують, а база коштує ~$0.02 на годину, поки працює (на безкоштовному плані її покривають кредити). Після захисту ресурси видаляються.
+Черги, функції й DynamoDB у межах безкоштовного рівня практично нічого не коштують, а база коштує ~$0.02 на годину, поки працює. Після захисту ресурси видаляються.

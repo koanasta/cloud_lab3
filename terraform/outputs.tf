@@ -1,5 +1,5 @@
 output "api_url" {
-  value = aws_apigatewayv2_stage.default.invoke_url
+  value = trimsuffix(aws_apigatewayv2_stage.default.invoke_url, "/")
 }
 
 output "api_key" {
