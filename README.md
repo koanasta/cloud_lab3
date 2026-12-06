@@ -17,7 +17,7 @@
 
 | № | Завдання | Де |
 |---|---|---|
-| 1 | Емулятор трьох датчиків | `emulator/`, [emulator/README.md](emulator/README.md) |
+| 1 | Емулятор трьох датчиків | `emulator/` |
 | 2 | Приймання в чергу | `functions/app/ingest.py`, `terraform/api.tf`, `terraform/queue.tf`, [docs/INGEST.md](docs/INGEST.md) |
 | 3 | Обробка функціями | `functions/app/processor.py`, `functions/app/rules.py`, [docs/PROCESSING.md](docs/PROCESSING.md) |
 | 4 | Збереження і читання історії | `functions/app/schema.sql`, `functions/app/history.py`, `terraform/database.tf`, [docs/DATA.md](docs/DATA.md) |
