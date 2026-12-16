@@ -5,6 +5,7 @@ import ssl
 from datetime import datetime, timezone
 
 import boto3
+from botocore.config import Config
 
 SENSOR_TYPES = ("temperature", "humidity", "light", "camera")
 
@@ -13,7 +14,16 @@ _clients = {}
 
 def client(name):
     if name not in _clients:
-        _clients[name] = boto3.client(name)
+        if name == "s3":
+            region = os.environ.get("AWS_REGION", "eu-central-1")
+            _clients[name] = boto3.client(
+                "s3",
+                region_name=region,
+                endpoint_url=f"https://s3.{region}.amazonaws.com",
+                config=Config(s3={"addressing_style": "virtual"}),
+            )
+        else:
+            _clients[name] = boto3.client(name)
     return _clients[name]
 
 
